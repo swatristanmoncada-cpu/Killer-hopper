@@ -1,0 +1,180 @@
+-- Server Hopper for 6-7 Player Servers (Brainrot Game)
+-- Paste into your executor (Synapse, Krnl, etc.)
+
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlaceId = game.PlaceId
+
+-- Config
+local TARGET_MIN_PLAYERS = 6
+local TARGET_MAX_PLAYERS = 7
+local HOP_INTERVAL = 5 -- seconds between hops
+local MAX_HOPS = 10 -- max hops before stopping
+
+-- State
+local hopping = false
+local hopCount = 0
+local connections = {}
+
+-- GUI
+local ScreenGui = Instance.new("ScreenGui")
+local MainFrame = Instance.new("Frame")
+local ToggleButton = Instance.new("TextButton")
+local StatusLabel = Instance.new("TextLabel")
+local PlayerCountLabel = Instance.new("TextLabel")
+
+-- Create GUI
+ScreenGui.Name = "ServerHopper"
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+MainFrame.Name = "MainFrame"
+MainFrame.Parent = ScreenGui
+MainFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+MainFrame.BorderSizePixel = 0
+MainFrame.Position = UDim2.new(0, 10, 0, 10)
+MainFrame.Size = UDim2.new(0, 220, 0, 140)
+MainFrame.Active = true
+MainFrame.Draggable = true
+
+-- Corner rounding
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 12)
+Corner.Parent = MainFrame
+
+-- Stroke
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(100, 100, 120)
+Stroke.Thickness = 2
+Stroke.Parent = MainFrame
+
+ToggleButton.Name = "ToggleButton"
+ToggleButton.Parent = MainFrame
+ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+ToggleButton.BorderSizePixel = 0
+ToggleButton.Position = UDim2.new(0.05, 0, 0.15, 0)
+ToggleButton.Size = UDim2.new(0.9, 0, 0.25, 0)
+ToggleButton.Font = Enum.Font.GothamBold
+ToggleButton.Text = "SERVER HOP: OFF"
+ToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleButton.TextScaled = true
+
+local ToggleCorner = Instance.new("UICorner")
+ToggleCorner.CornerRadius = UDim.new(0, 8)
+ToggleCorner.Parent = ToggleButton
+
+local ToggleStroke = Instance.new("UIStroke")
+ToggleStroke.Color = Color3.fromRGB(255, 100, 100)
+ToggleStroke.Thickness = 2
+ToggleStroke.Parent = ToggleButton
+
+StatusLabel.Name = "StatusLabel"
+StatusLabel.Parent = MainFrame
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Position = UDim2.new(0.05, 0, 0.45, 0)
+StatusLabel.Size = UDim2.new(0.9, 0, 0.2, 0)
+StatusLabel.Font = Enum.Font.Gotham
+StatusLabel.Text = "Status: Ready"
+StatusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+StatusLabel.TextScaled = true
+StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+PlayerCountLabel.Name = "PlayerCountLabel"
+PlayerCountLabel.Parent = MainFrame
+PlayerCountLabel.BackgroundTransparency = 1
+PlayerCountLabel.Position = UDim2.new(0.05, 0, 0.7, 0)
+PlayerCountLabel.Size = UDim2.new(0.9, 0, 0.2, 0)
+PlayerCountLabel.Font = Enum.Font.Gotham
+PlayerCountLabel.Text = "Players: " .. #Players:GetPlayers()
+PlayerCountLabel.TextColor3 = Color3.fromRGB(150, 255, 150)
+PlayerCountLabel.TextScaled = true
+PlayerCountLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+-- Functions
+local function updatePlayerCount()
+    PlayerCountLabel.Text = "Players: " .. #Players:GetPlayers()
+end
+
+local function getServerJobId()
+    local success, result = pcall(function()
+        return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
+    end)
+    
+    if success and result and result.data then
+        for _, server in ipairs(result.data) do
+            if server.playing >= TARGET_MIN_PLAYERS and server.playing <= TARGET_MAX_PLAYERS then
+                return server.id
+            end
+        end
+    end
+    return nil
+end
+
+local function hopToServer()
+    local jobId = getServerJobId()
+    if jobId then
+        StatusLabel.Text = "Hopping to " .. TARGET_MIN_PLAYERS .. "-" .. TARGET_MAX_PLAYERS .. " player server..."
+        TeleportService:TeleportToPlaceInstance(PlaceId, jobId, LocalPlayer)
+    else
+        StatusLabel.Text = "No suitable servers found, retrying..."
+        wait(2)
+        return true -- Continue hopping
+    end
+    return false
+end
+
+local function toggleHopping()
+    hopping = not hopping
+    hopCount = 0
+    
+    if hopping then
+        ToggleButton.Text = "SERVER HOP: ON"
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(50, 255, 50)
+        ToggleStroke.Color = Color3.fromRGB(100, 255, 100)
+        StatusLabel.Text = "Searching for servers..."
+        
+        spawn(function()
+            while hopping and hopCount < MAX_HOPS do
+                hopCount = hopCount + 1
+                StatusLabel.Text = "Hop #" .. hopCount .. "/" .. MAX_HOPS
+                
+                local shouldContinue = hopToServer()
+                if not shouldContinue then
+                    break
+                end
+                
+                wait(HOP_INTERVAL)
+            end
+            
+            if hopping then
+                hopping = false
+                toggleHopping() -- Turn off
+            end
+        end)
+    else
+        ToggleButton.Text = "SERVER HOP: OFF"
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+        ToggleStroke.Color = Color3.fromRGB(255, 100, 100)
+        StatusLabel.Text = "Stopped"
+    end
+end
+
+-- Events
+ToggleButton.MouseButton1Click:Connect(toggleHopping)
+
+-- Update player count
+connections[#connections + 1] = Players.PlayerAdded:Connect(updatePlayerCount)
+connections[#connections + 1] = Players.PlayerRemoving:Connect(updatePlayerCount)
+RunService.Heartbeat:Connect(updatePlayerCount)
+
+-- Initial update
+updatePlayerCount()
+
+print("Server Hopper loaded! Toggle with the GUI button.")
+StatusLabel.Text = "Ready - Click to start!"
